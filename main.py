@@ -1,3 +1,4 @@
+# Exact divisor-sum sigma: small-prime strip, Miller-Rabin, batch Pollard rho.
 import os
 from math import gcd, isqrt
 
