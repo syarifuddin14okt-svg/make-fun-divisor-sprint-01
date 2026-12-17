@@ -1,6 +1,8 @@
 # Exact divisor-sum sigma: small-prime strip, Miller-Rabin, batch Pollard rho.
 # Input is a count followed by that many integers; output is sigma for each,
 # in the original order (duplicates reuse the cached factorization).
+# Clarity pass: the pipeline is strip small primes, prove prime or square,
+# then batch-factor the hard composites that remain.
 import os
 from math import gcd, isqrt
 
@@ -210,5 +212,6 @@ for x, fac in facs.items():
     for p, e in fac.items():
         total *= (pow(p, e + 1) - 1) // (p - 1)
     sigma[x] = total
+# Sigma lines follow input order, duplicates included, trailing newline.
 with open(os.path.join(out_dir, name.rsplit(".", 1)[0] + ".out"), "w") as f:
     f.write("\n".join(str(sigma[x]) for x in xs) + "\n")
