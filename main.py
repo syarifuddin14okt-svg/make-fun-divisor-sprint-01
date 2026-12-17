@@ -1,4 +1,6 @@
 # Exact divisor-sum sigma: small-prime strip, Miller-Rabin, batch Pollard rho.
+# Input is a count followed by that many integers; output is sigma for each,
+# in the original order (duplicates reuse the cached factorization).
 import os
 from math import gcd, isqrt
 
@@ -137,7 +139,11 @@ def batch_factors(nums):
 
 
 def factor_all(xs):
-    """{x: {prime: exponent}} for every x in xs."""
+    """{x: {prime: exponent}} for every x in xs.
+
+    Exponents accumulate through the multiplier, so a perfect square
+    contributes twice its root's exponents without re-factoring.
+    """
     facs = {x: {} for x in xs}
     pending = [(x, x, 1) for x in xs]  # (owner, m, exponent multiplier)
     while pending:
