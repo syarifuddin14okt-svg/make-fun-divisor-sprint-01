@@ -12,9 +12,15 @@ integers X below 2^62, reading `/input/<id>.in` and writing
 - Deterministic Miller-Rabin for n < 2^64 (the seven known bases), so
   strong pseudoprimes and Carmichael numbers are judged exactly.
 - Perfect squares are split with `isqrt` instead of Pollard rho.
-- Remaining composites are factored with Brent's Pollard rho, batching
-  the gcd every 128 steps and retrying with a new polynomial constant
-  when a run ends without a factor (e.g. x^2 + 1 from some starts).
+- Remaining hard composites are factored together with a batch
+  Pollard rho: one Brent sequence modulo the product of all of them,
+  whose batched gcds reveal a factor of each number as its smallest
+  prime factor's cycle closes -- roughly the steps the single hardest
+  number needs, for all of them at once. A gcd window that catches
+  every factor of a number is replayed step by step to isolate one;
+  anything the batch leaves unresolved falls back to plain Brent
+  Pollard rho (retrying with a new polynomial constant when a run
+  ends without a factor, e.g. x^2 + 1 from some starts).
 - sigma is multiplied out from the prime factorization in exact
   Python integers; repeated X values are cached.
 

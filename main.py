@@ -59,42 +59,135 @@ def pollard(n):
         c += 1
 
 
-def factor(n, out):
-    if n == 1:
-        return
-    if is_prime(n):
-        out[n] = out.get(n, 0) + 1
-        return
-    r = isqrt(n)
-    if r * r == n:
-        sub = {}
-        factor(r, sub)
-        for p, e in sub.items():
-            out[p] = out.get(p, 0) + 2 * e
-        return
-    d = pollard(n)
-    factor(d, out)
-    factor(n // d, out)
+def batch_factors(nums):
+    """One Brent sequence modulo the product of all nums.
+
+    Modulo each prime factor p of any num, the sequence is the usual
+    Pollard-rho sequence, so a batched gcd of the differences reveals
+    p as soon as that factor's cycle closes -- for every num at once,
+    in roughly the steps the single hardest factor needs.  Extracted
+    nums leave the product (the sequence continues modulo the smaller
+    product, unchanged modulo the remaining primes).  If a gcd window
+    catches every factor of some num at once, the window is replayed
+    step by step to isolate one factor.  Returns {num: proper factor}
+    for as many nums as it resolves; the caller finishes the rest with
+    plain Pollard rho, so a stalled batch can only cost time, never
+    correctness.
+    """
+    rem = list(dict.fromkeys(nums))
+    out = {}
+    n_prod = 1
+    for n in rem:
+        n_prod *= n
+    c = 1
+    y = n_prod % 1000003 + 2
+    r = 1
+    q = 1
+    idle = 0  # steps since the last extraction
+    while rem and idle <= 300000:
+        x = y
+        for _ in range(r):
+            y = (y * y + c) % n_prod
+        idle += r
+        k = 0
+        while k < r and rem:
+            ys = y
+            steps = min(64, r - k)
+            for _ in range(steps):
+                y = (y * y + c) % n_prod
+                q = q * (x - y) % n_prod
+            idle += steps
+            k += 64
+            g = gcd(q, n_prod)
+            q = 1
+            if g == 1:
+                continue
+            stuck = []
+            for n in rem:
+                d = gcd(g, n)
+                if 1 < d < n:
+                    out[n] = d
+                elif d == n:
+                    stuck.append(n)
+            if stuck:
+                # Replay this window one difference at a time.
+                yy = ys
+                for _ in range(steps):
+                    yy = (yy * yy + c) % n_prod
+                    gg = gcd(x - yy, n_prod)
+                    if gg > 1:
+                        for n in stuck:
+                            if n not in out:
+                                d = gcd(gg, n)
+                                if 1 < d < n:
+                                    out[n] = d
+            new_rem = [n for n in rem if n not in out]
+            if len(new_rem) < len(rem):
+                rem = new_rem
+                idle = 0
+                if rem:
+                    n_prod = 1
+                    for n in rem:
+                        n_prod *= n
+                    y %= n_prod
+                    x %= n_prod
+        r <<= 1
+    return out
 
 
-def sigma(n):
-    fac = {}
-    m = n
-    for p in SMALL:
-        if p * p > m:
+def factor_all(xs):
+    """{x: {prime: exponent}} for every x in xs."""
+    facs = {x: {} for x in xs}
+    pending = [(x, x, 1) for x in xs]  # (owner, m, exponent multiplier)
+    while pending:
+        hard = []
+        stack = pending
+        pending = []
+        while stack:
+            owner, m, mult = stack.pop()
+            fac = facs[owner]
+            for p in SMALL:
+                if p * p > m:
+                    break
+                if m % p == 0:
+                    e = 0
+                    while m % p == 0:
+                        m //= p
+                        e += 1
+                    fac[p] = fac.get(p, 0) + e * mult
+            if m == 1:
+                continue
+            if is_prime(m):
+                fac[m] = fac.get(m, 0) + mult
+                continue
+            r = isqrt(m)
+            if r * r == m:
+                stack.append((owner, r, mult * 2))
+            elif m < 1 << 36:
+                d = pollard(m)
+                stack.append((owner, d, mult))
+                stack.append((owner, m // d, mult))
+            else:
+                hard.append((owner, m, mult))
+        if not hard:
             break
-        if m % p == 0:
-            e = 0
-            while m % p == 0:
-                m //= p
-                e += 1
-            fac[p] = e
-    if m > 1:
-        factor(m, fac)
-    total = 1
-    for p, e in fac.items():
-        total *= (pow(p, e + 1) - 1) // (p - 1)
-    return total
+        # Batch in groups of at most 12 (hardest first): the shared
+        # sequence saves steps, but each step costs more as the
+        # product grows, and 12 is near the sweet spot.
+        hard.sort(key=lambda item: item[1], reverse=True)
+        for i in range(0, len(hard), 12):
+            group = hard[i:i + 12]
+            if len(group) == 1:
+                found = {}
+            else:
+                found = batch_factors([m for _, m, _ in group])
+            for owner, m, mult in group:
+                d = found.get(m)
+                if d is None:
+                    d = pollard(m)
+                pending.append((owner, d, mult))
+                pending.append((owner, m // d, mult))
+    return facs
 
 
 in_dir = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
@@ -102,12 +195,13 @@ out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
 name = os.listdir(in_dir)[0]
 with open(os.path.join(in_dir, name), "rb") as f:
     nums = list(map(int, f.read().split()))
-cache = {}
-lines = []
-for x in nums[1:1 + nums[0]]:
-    v = cache.get(x)
-    if v is None:
-        v = cache[x] = sigma(x)
-    lines.append(str(v))
+xs = nums[1:1 + nums[0]]
+facs = factor_all(list(dict.fromkeys(xs)))
+sigma = {}
+for x, fac in facs.items():
+    total = 1
+    for p, e in fac.items():
+        total *= (pow(p, e + 1) - 1) // (p - 1)
+    sigma[x] = total
 with open(os.path.join(out_dir, name.rsplit(".", 1)[0] + ".out"), "w") as f:
-    f.write("\n".join(lines) + "\n")
+    f.write("\n".join(str(sigma[x]) for x in xs) + "\n")
